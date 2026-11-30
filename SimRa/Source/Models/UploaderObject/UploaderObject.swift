@@ -113,8 +113,10 @@ open class UploaderObject: NSObject, URLSessionDelegate {
                 print("connectionError \(connectionError)")
                 controller.performSelector(onMainThread: errorSelector, with: connectionError, waitUntilDone: false)
             } else {
-                let responseString = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-                print("response \(response ?? URLResponse()) \(responseString)")
+                // Die Response kann fileHash/filePasswd enthalten,
+                // daher wird der Body nicht geloggt.
+                let statusCode = (response as? HTTPURLResponse)?.statusCode ?? -1
+                print("upload response status: \(statusCode)")
 
                 if let httpResponse = response as? HTTPURLResponse, (200...299).contains(httpResponse.statusCode) {
                     if request.httpMethod == "POST", let data = data, let dataString = String(data: data, encoding: .utf8) {

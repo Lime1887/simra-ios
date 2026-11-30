@@ -1337,6 +1337,21 @@ public final class Trip: UploaderObject, CLLocationManagerDelegate {
         return count
     }
 
+    /// Executes `work` while holding the trip's state lock.
+    ///
+    /// Use this for compound reads/writes that must be atomic,
+    /// e.g. when attaching annotations from app extensions'
+    /// shared state (Siri, Widget, Live Activity).
+    ///
+    /// Do not call `save()`, `asDictionary()` or other
+    /// `stateQueue.sync` entry points inside `work`,
+    /// because the queue is not reentrant.
+    public func synchronizedState<T>(
+        _ work: () -> T
+    ) -> T {
+        stateQueue.sync(execute: work)
+    }
+
     public func tripValidAnnotations() -> Int {
         stateQueue.sync {
             tripValidAnnotationsLocked()
@@ -1591,6 +1606,8 @@ public final class Trip: UploaderObject, CLLocationManagerDelegate {
             )
         )
 
+        let timestampFormatter = ISO8601DateFormatter()
+
         stateQueue.sync {
             for case let tripLocation as TripLocation
                 in tripLocations
@@ -1599,7 +1616,7 @@ public final class Trip: UploaderObject, CLLocationManagerDelegate {
                     tripLocation.location.coordinate
 
                 let timestamp =
-                    ISO8601DateFormatter().string(
+                    timestampFormatter.string(
                         from:
                             tripLocation.location.timestamp
                     )
@@ -3653,12 +3670,15 @@ public final class Trip: UploaderObject, CLLocationManagerDelegate {
             let longitude =
                 Double(fields[1]),
             let timestampMilliseconds =
-                Double(fields[5]),
-            let horizontalAccuracy =
-                Double(fields[6])
+                Double(fields[5])
         else {
             return nil
         }
+
+        // Leere Accuracy-Felder (-1 in den Rohedaten)
+        // dürfen die Location nicht verwerfen.
+        let horizontalAccuracy =
+            Double(fields[6]) ?? -1
 
         let location =
             CLLocation(

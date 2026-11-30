@@ -149,6 +149,9 @@ final class AppDelegate:
     private var lastWidgetReload:
         Date?
 
+    private var lastWidgetRoutePointCount:
+        Int = -1
+
     private var lastActivityUpdate:
         Date?
 
@@ -531,6 +534,9 @@ final class AppDelegate:
         lastWidgetReload =
             nil
 
+        lastWidgetRoutePointCount =
+            -1
+
         lastActivityUpdate =
             nil
     }
@@ -645,11 +651,16 @@ final class AppDelegate:
         }
 
         // Niemals eine zweite Activity erzeugen.
+        // Nach tripId filtern, damit z. B. die
+        // Upload-Activity (tripId 0) nicht mit der
+        // Aufnahme-Activity verwechselt wird.
 
         if let existing =
             Activity<
                 SimRaRecordingAttributes
-            >.activities.first {
+            >.activities.first(where: {
+                $0.attributes.tripId == trip.identifier
+            }) {
 
             recordingActivity =
                 existing
@@ -720,13 +731,17 @@ final class AppDelegate:
             return
         }
 
+        let fallbackActivity = activeTrip.flatMap { trip in
+            Activity<
+                SimRaRecordingAttributes
+            >.activities.first(where: {
+                $0.attributes.tripId == trip.identifier
+            })
+        }
+
         guard
             let activity =
-                recordingActivity
-                ??
-                Activity<
-                    SimRaRecordingAttributes
-                >.activities.first
+                recordingActivity ?? fallbackActivity
         else {
             return
         }
@@ -825,13 +840,17 @@ final class AppDelegate:
             return
         }
 
+        let fallbackActivity = activeTrip.flatMap { trip in
+            Activity<
+                SimRaRecordingAttributes
+            >.activities.first(where: {
+                $0.attributes.tripId == trip.identifier
+            })
+        }
+
         guard
             let activity =
-                recordingActivity
-                ??
-                Activity<
-                    SimRaRecordingAttributes
-                >.activities.first
+                recordingActivity ?? fallbackActivity
         else {
             recordingActivity =
                 nil
@@ -1084,9 +1103,9 @@ final class AppDelegate:
                 WidgetStateKey.incidents
         )
 
-        let route =
+        let locationSnapshots =
             (trip.tripLocations as NSArray)
-                .compactMap { value -> [String: Double]? in
+                .compactMap { value -> (Double, Double)? in
                     guard
                         let location = value as? TripLocation,
                         CLLocationCoordinate2DIsValid(
@@ -1097,21 +1116,36 @@ final class AppDelegate:
                     }
 
                     let coordinate = location.location.coordinate
-                    return [
-                        "latitude": coordinate.latitude,
-                        "longitude": coordinate.longitude
-                    ]
+                    return (
+                        coordinate.latitude,
+                        coordinate.longitude
+                    )
                 }
 
-        if let routeData = try? JSONSerialization.data(
-            withJSONObject: route,
-            options: []
-        ) {
-            defaults.set(
-                routeData,
-                forKey:
-                    WidgetStateKey.routeCoordinates
-            )
+        // Route nur neu serialisieren, wenn sich die
+        // Anzahl der Locations geändert hat.
+        if locationSnapshots.count != lastWidgetRoutePointCount {
+            let route =
+                locationSnapshots.map { latitude, longitude in
+                    [
+                        "latitude": latitude,
+                        "longitude": longitude
+                    ] as [String: Double]
+                }
+
+            if let routeData = try? JSONSerialization.data(
+                withJSONObject: route,
+                options: []
+            ) {
+                defaults.set(
+                    routeData,
+                    forKey:
+                        WidgetStateKey.routeCoordinates
+                )
+            }
+
+            lastWidgetRoutePointCount =
+                locationSnapshots.count
         }
 
         if reload {
@@ -1248,6 +1282,12 @@ final class AppDelegate:
 
             case "/stop":
                 return stopRecordingRequested()
+
+            case "/danger":
+                return RecordingShortcutBridge.markIncident(
+                    0,
+                    source: "Widget"
+                )
 
             default:
                 break

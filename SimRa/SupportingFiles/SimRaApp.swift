@@ -34,9 +34,6 @@ struct SimRaApp: App {
                 } message: {
                     Text("Device disconnected")
                 }
-                .onOpenURL { url in
-                    handleDeeplink(url: url)
-                }
         }
         .onChange(of: scenePhase) { _, newPhase in
             guard newPhase == .active else { return }
@@ -60,36 +57,4 @@ struct SimRaApp: App {
         }
     }
 
-    // MARK: - Deeplink Handling (simra://)
-
-    private func handleDeeplink(url: URL) {
-        guard url.scheme == "simra" else { return }
-
-        if url.host == "recording" {
-            if url.path == "/start" {
-                _ = RecordingShortcutBridge.startRecording()
-            } else if url.path == "/stop" {
-                _ = RecordingShortcutBridge.stopRecording()
-            } else if url.path == "/danger" {
-                _ = RecordingShortcutBridge.markIncident(
-                    0,
-                    source: "Widget"
-                )
-            }
-        } else if url.host == "incident" {
-            let components = URLComponents(
-                url: url,
-                resolvingAgainstBaseURL: false
-            )
-            let incidentType = Int(
-                components?.queryItems?.first {
-                    $0.name == "type"
-                }?.value ?? "0"
-            ) ?? 0
-            _ = RecordingShortcutBridge.markIncident(
-                incidentType,
-                source: "Live Activity"
-            )
-        }
-    }
 }

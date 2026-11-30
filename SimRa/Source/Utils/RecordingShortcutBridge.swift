@@ -414,52 +414,59 @@ public final class RecordingShortcutBridge:
             return false
         }
 
-        guard
-            let targetLocation =
-                bestAvailableLocation(
-                    in:
-                        activeTrip
+        // Find the target location and attach the annotation
+        // atomically under the trip's state lock.
+        let marked = activeTrip.synchronizedState {
+            () -> Bool in
+
+            guard
+                let targetLocation =
+                    bestAvailableLocation(
+                        in:
+                            activeTrip
+                    ),
+                targetLocation.tripAnnotation == nil
+            else {
+                return false
+            }
+
+            let annotation =
+                TripAnnotation()
+
+            annotation.incidentId =
+                incidentType
+
+            annotation.source =
+                source
+
+            applyParticipants(
+                participantMask,
+                to: annotation
+            )
+
+            annotation.frightening = frightening
+
+            annotation.comment =
+                comment?.trimmingCharacters(
+                    in: .whitespacesAndNewlines
                 )
-        else {
-            return false
+                ?? NSLocalizedString(
+                    "Quickly recorded. Details can be added later.",
+                    comment: "Quick incident comment"
+                )
+
+            targetLocation.tripAnnotation =
+                annotation
+
+            activeTrip.edited =
+                true
+
+            return true
         }
 
-        guard
-            targetLocation.tripAnnotation == nil
-        else {
+        guard marked else {
             return false
         }
-
-        let annotation =
-            TripAnnotation()
-
-        annotation.incidentId =
-            incidentType
-
-        annotation.source =
-            source
-
-        applyParticipants(
-            participantMask,
-            to: annotation
-        )
-
-        annotation.frightening = frightening
-
-        annotation.comment =
-            comment?.trimmingCharacters(
-                in: .whitespacesAndNewlines
-            )
-            ?? NSLocalizedString(
-                "Quickly recorded. Details can be added later.",
-                comment: "Quick incident comment"
-            )
-
-        targetLocation.tripAnnotation =
-            annotation
-
-        activeTrip.edited =
-            true
 
         activeTrip.save()
 
@@ -764,64 +771,75 @@ public final class RecordingShortcutBridge:
             Trip
     ) -> Bool {
 
-        let location:
-            TripLocation?
+        // Select the location and attach the annotation
+        // atomically under the trip's state lock.
+        let attached = trip.synchronizedState {
+            () -> Bool in
 
-        if let coordinate =
-            event.coordinate
-        {
+            let location: TripLocation?
 
-            location =
-                nearestFreeLocation(
-                    in:
-                        trip,
-                    to:
-                        coordinate
-                )
+            if let coordinate =
+                event.coordinate
+            {
 
-        } else {
+                location =
+                    nearestFreeLocation(
+                        in:
+                            trip,
+                        to:
+                            coordinate
+                    )
 
-            location = nearestFreeLocation(
-                in: trip,
-                to: event.timestamp
-            ) ?? bestAvailableLocation(in: trip)
-        }
+            } else {
 
-        guard
-            let location,
-            location.tripAnnotation == nil
-        else {
-            return false
-        }
+                location = nearestFreeLocation(
+                    in: trip,
+                    to: event.timestamp
+                ) ?? bestAvailableLocation(in: trip)
+            }
 
-        let annotation =
-            TripAnnotation()
+            guard
+                let location,
+                location.tripAnnotation == nil
+            else {
+                return false
+            }
 
-        annotation.incidentId =
-            event.incidentType
+            let annotation =
+                TripAnnotation()
 
-        // Live Activity = Widget source.
-        annotation.source =
-            event.source
+            annotation.incidentId =
+                event.incidentType
 
-        applyParticipants(
-            event.participantMask,
-            to: annotation
-        )
+            // Live Activity = Widget source.
+            annotation.source =
+                event.source
 
-        annotation.frightening = event.frightening
-
-        annotation.comment = event.comment
-            ?? NSLocalizedString(
-                "Quickly recorded. Details can be added later.",
-                comment: "Live Activity incident"
+            applyParticipants(
+                event.participantMask,
+                to: annotation
             )
 
-        location.tripAnnotation =
-            annotation
+            annotation.frightening = event.frightening
 
-        trip.edited =
-            true
+            annotation.comment = event.comment
+                ?? NSLocalizedString(
+                    "Quickly recorded. Details can be added later.",
+                    comment: "Live Activity incident"
+                )
+
+            location.tripAnnotation =
+                annotation
+
+            trip.edited =
+                true
+
+            return true
+        }
+
+        guard attached else {
+            return false
+        }
 
         trip.save()
 

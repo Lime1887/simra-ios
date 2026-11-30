@@ -426,9 +426,16 @@ public final class Trips: UploaderObject {
         let totalIdle = defaults.integer(forKey: idleKey) + trip.idle()
         let totalScary = defaults.integer(forKey: scaryKey) + trip.numberOfScary()
 
-        var totalSlots = defaults.array(forKey: slotsKey) as? [Int] ?? [Int](repeating: 0, count: 24)
+        var totalSlots = defaults.array(forKey: slotsKey) as? [Int] ?? []
+        // Auf 24 Stunden-Slots auffüllen, ohne vorhandene
+        // Werte zu verwerfen.
         if totalSlots.count < 24 {
-            totalSlots = [Int](repeating: 0, count: 24)
+            totalSlots += [Int](
+                repeating: 0,
+                count: 24 - totalSlots.count
+            )
+        } else if totalSlots.count > 24 {
+            totalSlots = Array(totalSlots.prefix(24))
         }
 
         // Use first location timestamp as fallback if durationStartDate fails

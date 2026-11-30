@@ -194,19 +194,27 @@ struct SimRaRecordingProvider: TimelineProvider {
             // Compare week starts with each other. Comparing the current week start
             // with the trip date directly would truncate partial weeks to 0 and
             // count trips from last week as "this week".
+            //
+            // The difference is computed from the elapsed time between the two
+            // week starts. Using the `.weekOfYear` calendar component would wrap
+            // around at the turn of the year (e.g. KW 52 -> KW 1) and drop trips.
             guard
-                let tripWeekStart = calendar.dateInterval(of: .weekOfYear, for: statistic.date)?.start,
-                let weekDifference = calendar.dateComponents(
-                    [.weekOfYear],
-                    from: currentWeekStart,
-                    to: tripWeekStart
-                ).weekOfYear,
-                (-(weekCount - 1)...0).contains(weekDifference)
+                let tripWeekStart = calendar.dateInterval(of: .weekOfYear, for: statistic.date)?.start
             else {
                 continue
             }
 
-            let index = weekDifference + weekCount - 1
+            let weekDifference = Int(
+                (currentWeekStart.timeIntervalSince(tripWeekStart)
+                    / (7 * 24 * 60 * 60))
+                    .rounded()
+            )
+
+            guard (0..<weekCount).contains(weekCount - 1 - weekDifference) else {
+                continue
+            }
+
+            let index = weekCount - 1 - weekDifference
             kilometers[index] += max(statistic.distanceMeters, 0) / 1_000
             rides[index] += 1
         }

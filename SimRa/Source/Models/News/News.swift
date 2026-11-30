@@ -18,6 +18,7 @@ public class News: NSObject {
     public var lastSeenNewsId: Int = 0
     public private(set) var newsLines: [String] = []
     private var newsVersion: Int
+    private var lastRefreshDate: Date?
 
     public override init() {
         newsVersion = UserDefaults.standard.integer(forKey: "newsVersion")
@@ -25,6 +26,13 @@ public class News: NSObject {
     }
 
     public func refresh() {
+        // Nicht bei jeder App-Aktivierung einen Request auslösen.
+        if let lastRefreshDate,
+           Date().timeIntervalSince(lastRefreshDate) < 60 {
+            return
+        }
+        lastRefreshDate = Date()
+
         let preferredLang = Bundle.preferredLocalizations(from: ["en", "de"]).first ?? "en"
         var components = URLComponents(
             string: "\(API.apiPrefix())/check/news"

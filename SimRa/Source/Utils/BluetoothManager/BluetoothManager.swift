@@ -19,6 +19,8 @@ import UIKit
     private var interrogateMonitor : Timer? /// Timeout monitor of interrogate the peripheral
     private let notifCenter = NotificationCenter.default
     private var isConnecting = false
+    private var connectAttempts = 0
+    private let maxConnectAttempts = 3
     @objc var logs = [String]()
     @objc private(set) var connectedPeripheral : CBPeripheral?
     @objc private(set) var connectedServices : [CBService]?
@@ -91,6 +93,7 @@ import UIKit
     @objc func connectPeripheral(_ peripheral: CBPeripheral) {
         if !isConnecting {
             isConnecting = true
+            connectAttempts = 0
             _manager?.connect(peripheral, options: [CBConnectPeripheralOptionNotifyOnDisconnectionKey : true])
             timeoutMonitor = Timer.scheduledTimer(timeInterval: 2.0, target: self, selector: #selector(self.connectTimeout(_:)), userInfo: peripheral, repeats: false)
         }
@@ -100,6 +103,12 @@ import UIKit
      The method provides for disconnecting with the peripheral which has connected
      */
     @objc func disconnectPeripheral() {
+        isConnecting = false
+        connectAttempts = 0
+        timeoutMonitor?.invalidate()
+        timeoutMonitor = nil
+        interrogateMonitor?.invalidate()
+        interrogateMonitor = nil
         self.showDisconnectedState()
         if let connectedPeripheral {
             _manager?.cancelPeripheralConnection(connectedPeripheral)
@@ -176,9 +185,24 @@ import UIKit
             return
         }
 
-        isConnecting = false
-        timeoutMonitor = nil
-        connectPeripheral(peripheral)
+        connectAttempts += 1
+
+        guard connectAttempts < maxConnectAttempts else {
+            isConnecting = false
+            timeoutMonitor = nil
+            delegate?.failToConnectPeripheral?(
+                peripheral,
+                error: NSError(
+                    domain: "BluetoothManager",
+                    code: -2,
+                    userInfo: [NSLocalizedDescriptionKey: "Connection timed out"]
+                )
+            )
+            return
+        }
+
+        _manager?.connect(peripheral, options: [CBConnectPeripheralOptionNotifyOnDisconnectionKey : true])
+        timeoutMonitor = Timer.scheduledTimer(timeInterval: 2.0, target: self, selector: #selector(self.connectTimeout(_:)), userInfo: peripheral, repeats: false)
     }
     /**
      This method is invoked when interrogate peripheral is timeout
@@ -187,7 +211,9 @@ import UIKit
      */
     @objc func integrrogateTimeout(_ timer: Timer) {
         disconnectPeripheral()
-            delegate?.didFailedToInterrogate?((timer.userInfo as! CBPeripheral))
+        if let peripheral = timer.userInfo as? CBPeripheral {
+            delegate?.didFailedToInterrogate?(peripheral)
+        }
     }
     /**
      This method provides for discovering the characteristics.
@@ -287,17 +313,20 @@ import UIKit
     @objc public func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         print("Bluetooth Manager --> didConnectPeripheral")
         isConnecting = false
+        connectAttempts = 0
         if timeoutMonitor != nil {
             timeoutMonitor!.invalidate()
             timeoutMonitor = nil
         }
         connected = true
         connectedPeripheral = peripheral
+        characteristicsDic.removeAll()
         self.showConnectedState()
             delegate?.didConnectedPeripheral?(peripheral)
         stopScanPeripheral()
         peripheral.delegate = self
         peripheral.discoverServices(nil)
+        interrogateMonitor?.invalidate()
         interrogateMonitor = Timer.scheduledTimer(timeInterval: 5.0, target: self, selector: #selector(self.integrrogateTimeout(_:)), userInfo: peripheral, repeats: false)
     }
     /**
@@ -310,6 +339,7 @@ import UIKit
     @objc public func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
         print("Bluetooth Manager --> didFailToConnectPeripheral")
         isConnecting = false
+        connectAttempts = 0
         if timeoutMonitor != nil {
             timeoutMonitor!.invalidate()
             timeoutMonitor = nil
@@ -383,6 +413,12 @@ import UIKit
         connected = false
             delegate?.didDisconnectPeripheral?(peripheral)
         self.showDisconnectedState()
+        if connectedPeripheral === peripheral {
+            connectedPeripheral = nil
+            characteristicsDic.removeAll()
+        }
+        interrogateMonitor?.invalidate()
+        interrogateMonitor = nil
     }
     /**
      Thie method is invoked when the user call the peripheral.readValueForCharacteristic
@@ -413,10 +449,12 @@ import UIKit
         return byteArray
     }
     @objc func compareLeftSensorLeastSignificantBit(bytes : [UInt8])->NSNumber{
+        guard bytes.count >= 6 else { return 0 }
         let lsb = ((bytes[5] & 0xFF) << 8 ) | (bytes[4] & 0xFF);
         return NSNumber(value: lsb)
     }
     @objc func compareRightSensorLeastSignificantBit(bytes : [UInt8])->NSNumber{
+        guard bytes.count >= 8 else { return 0 }
         let lsb = ((bytes[7] & 0xFF) << 8 ) | (bytes[6] & 0xFF);
         return NSNumber(value: lsb)
     }

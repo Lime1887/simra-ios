@@ -910,10 +910,7 @@ struct SettingsView: View {
             API.apiPrefix()
 
         let clientHash =
-            UIDevice.current
-                .identifierForVendor?
-                .uuidString
-            ?? "unknown"
+            API.clientHash()
 
         let baseURL =
             "\(apiPrefix)/debug"
